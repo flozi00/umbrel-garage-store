@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# florian-netbird pre-start hook — make sure the persistent dirs exist.
+set -euo pipefail
+
+mkdir -p "${APP_DATA_DIR}/data/netbird" "${APP_DATA_DIR}/data/www"

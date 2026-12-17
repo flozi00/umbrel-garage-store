@@ -5,15 +5,18 @@ https://github.com/flozi00/umbrel-garage-store
 
 ## Available apps
 
-- **Garage** — distributed S3-compatible storage; S3 API on port `3900`.
+- **Garage** — distributed S3-compatible storage; S3 API on port `3900`, web UI with an **Add peer** wizard.
 - **RustFS** — S3-compatible object storage; S3 API on port `3902`, Console via Umbrel tile (port `3903`). See [RustFS setup](florian-rustfs/README.md).
-- **Hindsight** — persistent memory for AI agents.
-- **Hermex WebUI** — browser/iPhone interface for Hermes Agent.
+- **NetBird** — NetBird client in host mode (like the Tailscale app): puts the Umbrel itself on your NetBird network.
 
 ## Garage S3
 
-Garage's web UI opens via Umbrel. Its S3 API listens on port `3900` (region `garage`).
-Persistent data lives under `~/umbrel/app-data/florian-garage/data/`.
+Garage's web UI opens via Umbrel (port `8080`). Its S3 API listens on port `3900`
+(region `garage`). Persistent data lives under `~/umbrel/app-data/florian-garage/data/`.
+
+The UI is [genebit/s3-garagehq-webui](https://github.com/genebit/s3-garagehq-webui)
+(buckets, keys, objects, users, cluster layout). On first start it asks you to
+create the owner account.
 
 ### Endpoints (with Tailscale)
 
@@ -21,11 +24,11 @@ Persistent data lives under `~/umbrel/app-data/florian-garage/data/`.
 |---|---|---|
 | S3 API (LAN, plain HTTP) | `http://umbrel.local:3900` | S3 keys |
 | S3 API (tailnet, TLS) | `https://<umbrel>.<tailnet>.ts.net:10000` | S3 keys (+ tailnet membership) |
-| Garage UI | App tile (port 8080) | Umbrel gateway |
+| Garage UI | App tile (port 8080) | UI login |
 | Inter-node RPC | `<tailscale-ip>:3901` (TCP) | shared `GARAGE_RPC_SECRET` |
 
 The tailnet HTTPS endpoint and `rpc_public_addr` are managed by the app's
-`hooks/pre-start` (same persistence pattern as florian-hermex-webui's 8443).
+`hooks/pre-start`.
 
 ### Clustering multiple Umbrel Garage instances
 
@@ -36,20 +39,60 @@ no VPN extra — WireGuard is already the transport.
 1. Generate a cluster secret: `openssl rand -hex 32`
 2. On **every** Garage instance (Umbrel app page → ⚙ settings): set
    `GARAGE_RPC_SECRET` to that same value, restart the app once.
-3. Note each instance's full node ID: `docker exec florian-garage_garage_1 /garage node id -q`
-   (or read it in Garage UI → Cluster).
-4. From one instance, connect a peer:
-   `docker exec florian-garage_garage_1 /garage node connect <full-node-id>@<peer-tailscale-ip>:3901`
-5. Assign roles & apply the layout (Garage UI → Cluster, or
-   `garage layout apply`); pick a zone per node (e.g. `dc1`, `dc2`, …).
-6. Verify: `garage status` on any node lists all nodes. Data is then replicated
-   per the layout regardless of which node a client hits.
+3. Open the Garage UI on the node you want to add the peer to and click
+   **＋ Add peer** (bottom right). The dialog shows this node's ID (copy it to
+   the other node) and asks for:
+   - the **peer node ID** (64 hex chars — shown in the other node's Add-peer
+     dialog, or `docker exec florian-garage_garage_1 /garage node id -q`),
+   - the **peer address** (its tailnet IP or hostname; port `3901` is added
+     automatically),
+   - **zone** (e.g. `dc2`), **capacity** in GB (`0` = gateway), optional tags.
+4. Click **Add peer**: the wizard connects the peer over RPC, stages its role in
+   the layout and applies the new layout version. The cluster table below shows
+   every node, its state and any staged changes (with Apply / Revert buttons).
+5. Verify: `docker exec florian-garage_garage_1 /garage status` lists all nodes.
+   Data is then replicated per the layout regardless of which node a client hits.
+
+The wizard is a small script injected into the UI (`florian-garage/ui/custom.js`,
+mounted at `/data/ui` via `UI_OVERRIDE_PATH`); it only calls the Garage admin v2
+API through the UI's own `/api` proxy, so it uses your UI session.
 
 Notes
 - Peers must be in the same tailnet (Tailscale ACLs permitting 3901) and use
   Garage >= v2.0 (TCP RPC; pre-2.0 used QUIC/UDP 3901 and cannot inter-operate).
-- Replication factor is per-cluster layout: keep `replication_factor = 1` on all
-  nodes unless you deliberately want N-way replication (set it BEFORE first
-  start; changing later requires a layout migration).
+- Replication factor is per-cluster layout: this app ships
+  `replication_factor = 2` (every partition on two nodes). Keep the value
+  identical on all nodes; changing it later requires a layout migration.
 - The Umbrel LAN hostname (`umbrel.local:3900`) is plain HTTP — fine inside the
   LAN, use the tailnet HTTPS endpoint for anything leaving it.
+
+## NetBird (client)
+
+`florian-netbird` runs the official NetBird client (`ghcr.io/netbirdio/netbird`)
+in kernel mode with `network_mode: host` — the same pattern as Umbrel's Tailscale
+app. The Umbrel gets a real `wt0` interface, so it can reach your other NetBird
+devices and they can reach services on the Umbrel.
+
+Settings (app page → ⚙):
+
+| Setting | Meaning |
+|---|---|
+| `NB_MANAGEMENT_URL` | Management server. Default `https://api.netbird.io` (NetBird Cloud); set your self-hosted URL otherwise. |
+| `NB_SETUP_KEY` | Setup key from the NetBird dashboard. Empty = browser login. |
+| `NB_HOSTNAME` | Device name in NetBird. Empty = the Umbrel's hostname. |
+
+Two ways to register:
+
+- **Setup key** — paste a setup key into `NB_SETUP_KEY`, restart the app. The
+  device joins unattended.
+- **Browser login** — leave `NB_SETUP_KEY` empty. The app tile shows a login
+  link (printed by `netbird up`); open it, sign in, and the Umbrel joins.
+
+The app tile shows the live `netbird status` output (refreshed every 10 s).
+
+Notes
+- The client runs with `NB_DISABLE_DNS=true` so it does not rewrite the
+  container's resolver; NetBird peer names are reachable by IP.
+- State lives in `~/umbrel/app-data/florian-netbird/data/netbird/`.
+- The container needs `NET_ADMIN` and `/dev/net/tun` (both granted in the
+  compose), which is why this is a host-mode app and not the rootless variant.

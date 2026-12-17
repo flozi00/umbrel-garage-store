@@ -1,0 +1,57 @@
+manifestVersion: "1.1"
+id: florian-netbird
+category: networking
+name: NetBird
+version: "0.85.2"
+tagline: Put your Umbrel on your NetBird network (host mode)
+icon: https://getumbrel.github.io/umbrel-apps-gallery/netbird/icon.svg
+description: >-
+  Runs the official NetBird client in kernel mode with host networking — the
+  same way Umbrel's Tailscale app works. The Umbrel itself gets a real wt0
+  interface, so it can reach your other NetBird devices and they can reach it
+  (S3, web apps, SSH — whatever listens on the Umbrel).
+
+
+  Register the device in one of two ways:
+
+    - Setup key: paste a setup key from the NetBird dashboard into the app
+      settings (NB_SETUP_KEY) and restart the app. Zero interaction.
+
+    - Browser login: leave NB_SETUP_KEY empty. The app page then shows a login
+      link — open it, sign in, and the Umbrel joins your network.
+
+
+  Works with NetBird Cloud (default management URL https://api.netbird.io) and
+  with self-hosted management servers (set NB_MANAGEMENT_URL).
+
+
+  The app page shows the live output of "netbird status".
+developer: NetBird
+website: https://netbird.io
+repo: https://github.com/netbirdio/netbird
+support: https://github.com/netbirdio/netbird/issues
+submitter: Florian
+submission: https://github.com/flozi00/umbrel-garage-store
+port: 8480
+gallery: []
+dependencies: []
+environment:
+  - name: NB_MANAGEMENT_URL
+    services: [app]
+    default: "https://api.netbird.io"
+    note: "Management server URL. Keep the default for NetBird Cloud, or set your self-hosted URL (e.g. https://netbird.example.com)."
+  - name: NB_SETUP_KEY
+    services: [app]
+    default: ""
+    note: "Setup key from the NetBird dashboard (one-off, reusable or ephemeral). Empty = the app page shows a browser login link instead."
+  - name: NB_HOSTNAME
+    services: [app]
+    default: ""
+    note: "Name of this device in the NetBird dashboard. Empty = the Umbrel's hostname."
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: >-
+  Initial release: NetBird 0.85.2 client in kernel mode on the host network
+  (wt0 interface, like the Tailscale app), setup-key or browser-login
+  registration, live status page on the app tile.

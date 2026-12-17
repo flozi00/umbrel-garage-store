@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# florian-netbird post-start hook
+#
+# When no setup key is configured, `netbird up` prints a login URL ("use this
+# URL to log in"). Surface it on the app's status page so the device can be
+# registered from the browser, like the Tailscale app's login link.
+set -euo pipefail
+
+APP_DIR="${APP_DATA_DIR}"
+WWW="${APP_DIR}/data/www"
+URL_FILE="${WWW}/login-url.txt"
+CONTAINER="florian-netbird_app_1"
+
+mkdir -p "${WWW}"
+rm -f "${URL_FILE}"
+
+for _ in $(seq 1 40); do
+  LOGS="$(docker logs "${CONTAINER}" 2>&1 | tail -n 200 || true)"
+  URL="$(echo "${LOGS}" | grep -A2 'use this URL to log in' \
+        | grep -oE 'https?://[^[:space:]]+' | head -n1 || true)"
+  if [[ -n "${URL}" ]]; then
+    echo "${URL}" > "${URL_FILE}"
+    echo "[florian-netbird] login URL: ${URL}"
+    exit 0
+  fi
+  if echo "${LOGS}" | grep -q 'Connected to the Management'; then
+    echo "[florian-netbird] already connected"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "[florian-netbird] no login URL yet (setup key configured, or still starting)"

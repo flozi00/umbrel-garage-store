@@ -4,7 +4,7 @@ services:
   app_proxy:
     environment:
       APP_HOST: florian-garage_ui_1
-      APP_PORT: 8080
+      APP_PORT: 3909
 
   garage:
     image: dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
@@ -22,15 +22,20 @@ services:
       - ${APP_DATA_DIR}/data/meta:/var/lib/garage/meta
       - ${APP_DATA_DIR}/data/data:/var/lib/garage/data
 
+  # Garage Web UI (genebit/s3-garagehq-webui): buckets, keys, objects and
+  # cluster/layout management. The "Add peer" wizard is injected through
+  # UI_OVERRIDE_PATH/custom.js (see ui/custom.js in the store repo).
   ui:
-    image: noooste/garage-ui:v0.13.0@sha256:a1444fa10585a0efc8ce3c33ebda873e5714d51dbc8f7f49d00143ff3b72fcc2
+    image: genebit/garage-webui:1.2.0@sha256:365438b91c007bf65b4ea9f8b7526f4de4a3fb4347ea2ebe8302b9b9cdca2c40
     restart: on-failure
     environment:
-      GARAGE_UI_SERVER_HOST: "0.0.0.0"
-      GARAGE_UI_SERVER_PORT: "8080"
-      GARAGE_UI_GARAGE_ENDPOINT: http://florian-garage_garage_1:3900
-      GARAGE_UI_GARAGE_ADMIN_ENDPOINT: http://florian-garage_garage_1:3903
-      GARAGE_UI_GARAGE_ADMIN_TOKEN: ${APP_SEED}
-      GARAGE_UI_GARAGE_REGION: garage
+      API_BASE_URL: http://florian-garage_garage_1:3903
+      API_ADMIN_KEY: ${APP_SEED}
+      S3_ENDPOINT_URL: http://florian-garage_garage_1:3900
+      S3_REGION: garage
+      UI_OVERRIDE_PATH: /data/ui
+    volumes:
+      - ${APP_DATA_DIR}/webui:/data
+      - ${APP_DATA_DIR}/ui:/data/ui:ro
     depends_on:
       - garage

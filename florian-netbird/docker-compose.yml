@@ -1,0 +1,83 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: florian-netbird_web_1
+      APP_PORT: 80
+
+  # NetBird client in kernel mode on the host network (same pattern as Umbrel's
+  # Tailscale app): the Umbrel itself gets a wt0 interface and can reach — and
+  # be reached by — every device in the NetBird network.
+  # NB_MANAGEMENT_URL / NB_SETUP_KEY / NB_HOSTNAME come from the app settings.
+  app:
+    image: ghcr.io/netbirdio/netbird:0.85.2@sha256:51e03e12652d24976bdb6655fc5acb9434700d8db109a54d6cdd3c7d7ae217c2
+    restart: on-failure
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_ADMIN
+      - SYS_RESOURCE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      NB_CONFIG: /var/lib/netbird/config.json
+      NB_STATE_DIR: /var/lib/netbird
+      NB_DAEMON_ADDR: unix:///var/lib/netbird/netbird.sock
+      NB_DISABLE_DNS: "true"
+      NB_LOG_FILE: console
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        # Empty app settings must not reach netbird as empty flags.
+        for v in NB_SETUP_KEY NB_MANAGEMENT_URL NB_HOSTNAME; do
+          [ -z "${!v:-}" ] && unset "$v"
+        done
+        exec /usr/local/bin/netbird-entrypoint.sh
+    volumes:
+      - ${APP_DATA_DIR}/data/netbird:/var/lib/netbird
+      - ${APP_DATA_DIR}/data/www:/www
+
+  # Writes the status page (netbird status + login link) every 10 seconds.
+  status:
+    image: ghcr.io/netbirdio/netbird:0.85.2@sha256:51e03e12652d24976bdb6655fc5acb9434700d8db109a54d6cdd3c7d7ae217c2
+    restart: on-failure
+    depends_on:
+      - app
+    environment:
+      NB_DAEMON_ADDR: unix:///var/lib/netbird/netbird.sock
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        mkdir -p /www
+        while true; do
+          if netbird status --json 2>/dev/null | grep -q '"daemonStatus": *"Connected"'; then
+            rm -f /www/login-url.txt
+          fi
+          {
+            echo '<!doctype html><html><head><meta charset="utf-8">'
+            echo '<meta http-equiv="refresh" content="10"><title>NetBird</title>'
+            echo '<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:52rem;padding:0 1rem;background:#0b0f14;color:#e6edf3}pre{white-space:pre-wrap;font-size:14px;line-height:1.5;background:#111820;padding:1rem;border-radius:8px}a{color:#7dd3fc;word-break:break-all}</style></head><body>'
+            echo '<h2>NetBird</h2>'
+            if [ -s /www/login-url.txt ]; then
+              echo '<p>This device is not registered yet. Open this link to sign in and connect it:</p>'
+              echo "<p><a href=\"$(cat /www/login-url.txt)\">$(cat /www/login-url.txt)</a></p>"
+            fi
+            echo '<pre>'
+            netbird status 2>&1 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+            echo '</pre></body></html>'
+          } > /www/index.tmp && mv -f /www/index.tmp /www/index.html
+          sleep 10 & wait $!
+        done
+    volumes:
+      - ${APP_DATA_DIR}/data/netbird:/var/lib/netbird:ro
+      - ${APP_DATA_DIR}/data/www:/www
+
+  web:
+    image: nginx:1.30.7-alpine@sha256:bef154735288bc38d99fac41ae63730684bcc661503673a04a0f9bc526ba8598
+    restart: on-failure
+    volumes:
+      - ${APP_DATA_DIR}/data/www:/usr/share/nginx/html:ro
