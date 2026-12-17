@@ -49,7 +49,7 @@
     return data;
   }
 
-  const getNodeInfo = () => api("/v2/GetNodeInfo").then(unwrapNodeInfo);
+  const getNodeInfo = () => api("/v2/GetNodeInfo?node=self").then(unwrapNodeInfo);
   const getStatus = () => api("/v2/GetClusterStatus");
   const getLayout = () => api("/v2/GetClusterLayout");
   const connectNodes = (idAtAddr) =>
@@ -231,10 +231,18 @@
   }
 
   async function refresh() {
-    const [info, st, lay] = await Promise.all([getNodeInfo(), getStatus(), getLayout()]);
-    nodeInfo = info || {};
+    const [st, lay] = await Promise.all([getStatus(), getLayout()]);
     status = st || {};
     layout = lay || {};
+    let info = {};
+    try {
+      info = (await getNodeInfo()) || {};
+    } catch {
+      info = {};
+    }
+    // GetClusterStatus.node is the local node's ID — fallback if GetNodeInfo fails.
+    if (!info.nodeId && status.node) info = { ...info, nodeId: status.node };
+    nodeInfo = info;
   }
 
   function renderModal() {

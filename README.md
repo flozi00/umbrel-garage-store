@@ -65,8 +65,11 @@ Notes
 - Peers must be in the same tailnet (Tailscale ACLs permitting 3901) and use
   Garage >= v2.0 (TCP RPC; pre-2.0 used QUIC/UDP 3901 and cannot inter-operate).
 - Replication factor is per-cluster layout: this app ships
-  `replication_factor = 2` (every partition on two nodes). Keep the value
-  identical on all nodes; changing it later requires a layout migration.
+  `replication_factor = 1` (single node works out of the box). For 2-node
+  redundancy set `replication_factor = 2` on all nodes **before** the first
+  `layout apply` — Garage refuses to apply a layout when fewer nodes have
+  capacity than the replication factor, and changing it later requires purging
+  the cluster layout.
 - The Umbrel LAN hostname (`umbrel.local:3900`) is plain HTTP — fine inside the
   LAN, use the tailnet HTTPS endpoint for anything leaving it.
 
