@@ -23,12 +23,16 @@ create the owner account.
 | Endpoint | URL | Auth |
 |---|---|---|
 | S3 API (LAN, plain HTTP) | `http://umbrel.local:3900` | S3 keys |
-| S3 API (tailnet, TLS) | `https://<umbrel>.<tailnet>.ts.net:10000` | S3 keys (+ tailnet membership) |
+| S3 API (VPN) | `http://<tailscale-or-netbird-ip>:3900` | S3 keys (+ VPN membership) |
+| S3 API (Tailscale HTTPS) | `https://<umbrel>.<tailnet>.ts.net:10000` | S3 keys (+ tailnet membership) |
 | Garage UI | App tile (port 8080) | UI login |
-| Inter-node RPC | `<tailscale-ip>:3901` (TCP) | shared `GARAGE_RPC_SECRET` |
+| Inter-node RPC | `<tailscale-or-netbird-ip>:3901` (TCP) | shared `GARAGE_RPC_SECRET` |
 
-The tailnet HTTPS endpoint and `rpc_public_addr` are managed by the app's
-`hooks/pre-start`.
+`rpc_public_addr` is set by the app's `hooks/pre-start` to the Tailscale IP if the
+Tailscale app is installed, else the NetBird IP (`wt0`), else the LAN IP. The
+Tailscale HTTPS endpoint on `:10000` is only created when Tailscale is present;
+with NetBird, use `http://<netbird-ip>:3900` directly (traffic is inside the
+WireGuard tunnel).
 
 ### Clustering multiple Umbrel Garage instances
 

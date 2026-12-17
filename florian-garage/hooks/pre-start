@@ -1,38 +1,51 @@
 #!/usr/bin/env bash
 # florian-garage pre-start hook
-# Makes this node cluster-ready and gives the S3 API a persistent HTTPS endpoint
-# on the tailnet (same pattern as florian-hermex-webui):
-#   1. rpc_public_addr -> the host's Tailscale IPv4 (stable across LAN/DHCP changes)
-#   2. tailscale serve --https=10000 -> 127.0.0.1:3900 (idempotent, best effort)
-# Without Tailscale (or before login) the app keeps single-node defaults.
+# Makes this node cluster-ready:
+#   1. rpc_public_addr -> a stable address other Garage nodes can dial:
+#        a) the Tailscale IPv4 (Tailscale app installed + logged in)
+#        b) the NetBird IPv4   (NetBird app installed + connected)
+#        c) the LAN IPv4, else 127.0.0.1
+#   2. tailscale serve --https=10000 -> 127.0.0.1:3900 (Tailscale only)
+# Without Tailscale/NetBird the app keeps working on the LAN.
 set -euo pipefail
 
 CFG="${APP_DATA_DIR}/garage.toml"
 TS_CONTAINER="tailscale_web_1"
+NB_CONTAINER="florian-netbird_app_1"
 
-if ! docker inspect "${TS_CONTAINER}" >/dev/null 2>&1; then
-  echo "[florian-garage] no tailscale app installed — keeping single-node defaults"
-  exit 0
+RPC_IP=""
+
+# a) Tailscale
+if docker inspect "${TS_CONTAINER}" >/dev/null 2>&1; then
+  RPC_IP="$(docker exec "${TS_CONTAINER}" tailscale ip -4 2>/dev/null | tail -n1 || true)"
 fi
 
-TS_IP="$(docker exec "${TS_CONTAINER}" tailscale ip -4 2>/dev/null | tail -n1 || true)"
-if [[ -z "${TS_IP}" ]]; then
-  echo "[florian-garage] tailscale has no IP (not logged in?) — keeping single-node defaults"
-  exit 0
+# b) NetBird (kernel-mode client app: wt0 address from `netbird status --json`)
+if [[ -z "${RPC_IP}" ]] && docker inspect "${NB_CONTAINER}" >/dev/null 2>&1; then
+  RPC_IP="$(docker exec "${NB_CONTAINER}" netbird status --json 2>/dev/null \
+    | grep -o '"netbirdIp":"[^"]*"' | head -n1 | cut -d'"' -f4 | cut -d/ -f1 || true)"
 fi
 
-# 1. Advertise the stable tailnet address for inter-node RPC (port 3901).
+# c) LAN address (source IP of the default route), else loopback
+if [[ -z "${RPC_IP}" ]]; then
+  RPC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | grep -o 'src [0-9.]*' | awk '{print $2}' || true)"
+fi
+if [[ -z "${RPC_IP}" ]]; then
+  RPC_IP="127.0.0.1"
+fi
+
+# 1. Advertise the stable address for inter-node RPC (port 3901).
 if [[ -f "${CFG}" ]] && grep -q '^rpc_public_addr' "${CFG}"; then
-  sed -i "s#^rpc_public_addr *= *\".*\"#rpc_public_addr = \"${TS_IP}:3901\"#" "${CFG}"
-  echo "[florian-garage] rpc_public_addr -> ${TS_IP}:3901"
+  sed -i "s#^rpc_public_addr *= *\".*\"#rpc_public_addr = \"${RPC_IP}:3901\"#" "${CFG}"
+  echo "[florian-garage] rpc_public_addr -> ${RPC_IP}:3901"
 fi
 
-# 2. Persistent tailnet HTTPS endpoint for the S3 API. Serve state lives in
-#    tailscaled, so this is self-healing after reboots, not a per-start restart.
-if docker exec "${TS_CONTAINER}" tailscale serve status 2>/dev/null | grep -q ':10000'; then
-  echo "[florian-garage] tailnet https://$(hostname -s).<tailnet>:10000 -> 3900 already active"
-else
-  if docker exec "${TS_CONTAINER}" tailscale serve --bg --https=10000 http://127.0.0.1:3900 >/dev/null 2>&1; then
+# 2. Persistent tailnet HTTPS endpoint for the S3 API (Tailscale only; with
+#    NetBird the S3 API is reached directly at http://<netbird-ip>:3900).
+if docker inspect "${TS_CONTAINER}" >/dev/null 2>&1; then
+  if docker exec "${TS_CONTAINER}" tailscale serve status 2>/dev/null | grep -q ':10000'; then
+    echo "[florian-garage] tailnet https :10000 -> 3900 already active"
+  elif docker exec "${TS_CONTAINER}" tailscale serve --bg --https=10000 http://127.0.0.1:3900 >/dev/null 2>&1; then
     echo "[florian-garage] tailnet https endpoint :10000 -> 127.0.0.1:3900 enabled"
   else
     echo "[florian-garage] WARN: could not enable tailscale serve :10000 — skipping"
