@@ -34,6 +34,17 @@ if [[ -z "${RPC_IP}" ]]; then
   RPC_IP="127.0.0.1"
 fi
 
+# 0. Replication factor from the app settings (GARAGE_REPLICATION_FACTOR).
+#    Must be identical on every node and set BEFORE the first layout apply:
+#    Garage refuses to apply a layout when fewer nodes have capacity than the
+#    replication factor, and changing it later requires purging the layout.
+RF="$(yq '.environment[]? | select(.name == "GARAGE_REPLICATION_FACTOR") | .value' \
+      "${APP_DATA_DIR}/settings.yml" 2>/dev/null | head -n1 || true)"
+if [[ "${RF}" =~ ^[0-9]+$ ]] && [[ -f "${CFG}" ]]; then
+  sed -i "s/^replication_factor *= *[0-9]*/replication_factor = ${RF}/" "${CFG}"
+  echo "[florian-garage] replication_factor -> ${RF}"
+fi
+
 # 1. Advertise the stable address for inter-node RPC (port 3901).
 if [[ -f "${CFG}" ]] && grep -q '^rpc_public_addr' "${CFG}"; then
   sed -i "s#^rpc_public_addr *= *\".*\"#rpc_public_addr = \"${RPC_IP}:3901\"#" "${CFG}"

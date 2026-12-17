@@ -61,6 +61,36 @@ The wizard is a small script injected into the UI (`florian-garage/ui/custom.js`
 mounted at `/data/ui` via `UI_OVERRIDE_PATH`); it only calls the Garage admin v2
 API through the UI's own `/api` proxy, so it uses your UI session.
 
+### High availability (3 nodes, replication factor 3)
+
+`GARAGE_REPLICATION_FACTOR` (app settings ⚙) sets how many copies of every
+partition exist. `1` = single node (default), `3` = 3-node HA: every partition
+lives on all three nodes, so the cluster keeps serving if one node dies.
+
+Rules that bite if ignored:
+
+- Set `GARAGE_REPLICATION_FACTOR=3` on **all three** nodes **before** the first
+  `layout apply`. Garage refuses to apply a layout when fewer nodes have
+  capacity than the replication factor ("The number of nodes with positive
+  capacity (1) is smaller than the replication factor (3)").
+- Changing the replication factor later requires purging the cluster layout
+  (`rm data/meta/cluster_layout` with Garage stopped) — that resets all roles.
+- Give each node its own zone (`dc1`, `dc2`, `dc3`) so Garage spreads
+  partitions across failure domains.
+
+Steps:
+
+1. Install the Garage app on three machines, set the **same**
+   `GARAGE_RPC_SECRET` and `GARAGE_REPLICATION_FACTOR=3` on all three, restart.
+2. On node 1: **＋ Add peer** → paste node 2's ID + address (zone `dc2`).
+   The wizard connects it and stages its role; the layout apply will fail with
+   "smaller than the replication factor (3)" — that is expected until node 3
+   exists. Leave the staged changes in place.
+3. **＋ Add peer** again → node 3's ID + address (zone `dc3`). Now the apply
+   succeeds: layout v1 with 3 nodes, rf=3.
+4. Verify: `docker exec florian-garage_garage_1 /garage status` lists three
+   healthy nodes; `garage layout show` shows `replication_factor: 3`.
+
 Notes
 - Peers must be in the same tailnet (Tailscale ACLs permitting 3901) and use
   Garage >= v2.0 (TCP RPC; pre-2.0 used QUIC/UDP 3901 and cannot inter-operate).
