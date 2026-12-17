@@ -33,7 +33,7 @@ services:
       - |
         # Empty app settings must not reach netbird as empty flags.
         for v in NB_SETUP_KEY NB_MANAGEMENT_URL NB_HOSTNAME; do
-          [ -z "${!v:-}" ] && unset "$v"
+          [ -z "$${!v:-}" ] && unset "$$v"
         done
         exec /usr/local/bin/netbird-entrypoint.sh
     volumes:
@@ -64,13 +64,13 @@ services:
             echo '<h2>NetBird</h2>'
             if [ -s /www/login-url.txt ]; then
               echo '<p>This device is not registered yet. Open this link to sign in and connect it:</p>'
-              echo "<p><a href=\"$(cat /www/login-url.txt)\">$(cat /www/login-url.txt)</a></p>"
+              echo "<p><a href=\"$$(cat /www/login-url.txt)\">$$(cat /www/login-url.txt)</a></p>"
             fi
             echo '<pre>'
             netbird status 2>&1 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
             echo '</pre></body></html>'
           } > /www/index.tmp && mv -f /www/index.tmp /www/index.html
-          sleep 10 & wait $!
+          sleep 10 & wait $$!
         done
     volumes:
       - ${APP_DATA_DIR}/data/netbird:/var/lib/netbird:ro
