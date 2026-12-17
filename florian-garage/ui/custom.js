@@ -63,6 +63,21 @@
     api("/v2/ApplyClusterLayout", { method: "POST", body: JSON.stringify({ version }) });
   const revertLayout = () => api("/v2/RevertClusterLayout", { method: "POST" });
 
+  // Apply the staged layout. With a replication factor higher than the number
+  // of nodes that have capacity, Garage refuses to apply — that is expected
+  // while a 3-node cluster is still being assembled, so report it as "staged".
+  async function applyOrStage(version) {
+    try {
+      const applied = await applyLayout(version);
+      return { applied: true, message: (applied && applied.message) || [] };
+    } catch (e) {
+      if (/replication factor/i.test(e.message)) {
+        return { applied: false, message: e.message };
+      }
+      throw e;
+    }
+  }
+
   // ---------- formatting ----------------------------------------------------
   const shortId = (id) => (id ? id.slice(0, 8) + "…" : "?");
   const fmtBytes = (b) => {
@@ -157,6 +172,19 @@
       })
       .join("");
 
+    const selfNode = nodes.find((n) => n.id === id);
+    const selfRole = selfNode && (stagedById[id] || roleById[id] || selfNode.role);
+    const selfAssign = selfRole
+      ? ""
+      : `<div class="gpw-card" style="margin-top:8px">
+           <p style="color:#fcd34d">This node has no role in the cluster layout yet.</p>
+           <div class="gpw-row" style="margin-top:8px">
+             <div class="gpw-field"><label for="gpw-self-zone">Zone</label><input id="gpw-self-zone" value="dc1" autocomplete="off"></div>
+             <div class="gpw-field"><label for="gpw-self-cap">Capacity (GB, 0 = gateway)</label><input id="gpw-self-cap" value="100" inputmode="decimal" autocomplete="off"></div>
+             <div class="gpw-field" style="flex:0 0 auto;justify-content:flex-end"><button id="gpw-self-assign" class="gpw-primary">Assign this node</button></div>
+           </div>
+         </div>`;
+
     return `
       <button id="gpw-close" title="Close">✕</button>
       <h2>Add Garage peer</h2>
@@ -169,6 +197,7 @@
         <p><strong>RPC address</strong> <span class="gpw-mono">${esc(addr || "—")}</span></p>
         <p style="color:#9ca3af">On the other Umbrel, open this same app and copy its Node ID here.</p>
       </div>
+      ${selfAssign}
 
       <h3>2 · New peer</h3>
       <div class="gpw-card">
@@ -268,12 +297,19 @@
       };
     const add = document.getElementById("gpw-add");
     if (add) add.onclick = addPeer;
+    const selfAssignBtn = document.getElementById("gpw-self-assign");
+    if (selfAssignBtn) selfAssignBtn.onclick = assignSelf;
     const apply = document.getElementById("gpw-apply");
     if (apply)
       apply.onclick = async () => {
         apply.disabled = true;
         try {
-          await applyLayout((layout.version || 0) + 1);
+          const res = await applyOrStage((layout.version || 0) + 1);
+          if (!res.applied) {
+            alert("Still staged: " + res.message);
+            apply.disabled = false;
+            return;
+          }
           await refresh();
           renderModal();
         } catch (e) {
@@ -294,6 +330,39 @@
           revert.disabled = false;
         }
       };
+  }
+
+  async function assignSelf() {
+    const zoneInput = document.getElementById("gpw-self-zone");
+    const capInput = document.getElementById("gpw-self-cap");
+    const btn = document.getElementById("gpw-self-assign");
+    const zone = (zoneInput.value || "").trim() || "dc1";
+    const gb = Number((capInput.value || "0").trim());
+    if (!Number.isFinite(gb) || gb < 0) {
+      alert("Capacity must be a number of GB (0 = gateway).");
+      return;
+    }
+    const capacity = gb === 0 ? null : Math.round(gb * 1e9);
+    btn.disabled = true;
+    try {
+      const updated = await updateLayout([{ id: nodeInfo.nodeId, zone, capacity, tags: [] }]);
+      const res = await applyOrStage((updated.version || 0) + 1);
+      await refresh();
+      renderModal();
+      const ul = document.getElementById("gpw-steps");
+      if (ul) {
+        ul.innerHTML = "";
+        const li = document.createElement("li");
+        li.className = res.applied ? "gpw-ok" : "gpw-staged";
+        li.textContent = res.applied
+          ? `This node assigned to zone ${zone} (layout v${(updated.version || 0) + 1}).`
+          : `This node staged in zone ${zone} — waiting for more nodes before the layout can be applied.`;
+        ul.appendChild(li);
+      }
+    } catch (e) {
+      alert("Assign failed: " + e.message);
+      btn.disabled = false;
+    }
   }
 
   async function addPeer() {
@@ -353,9 +422,16 @@
 
       const nextVersion = (updated.version || 0) + 1;
       step(`Applying layout version ${nextVersion} …`);
-      const applied = await applyLayout(nextVersion);
-      const msg = (applied && applied.message) || [];
-      step(`Layout v${nextVersion} applied. ${Array.isArray(msg) ? msg.join(" ") : ""}`.trim(), "gpw-ok");
+      const res = await applyOrStage(nextVersion);
+      if (res.applied) {
+        const msg = Array.isArray(res.message) ? res.message.join(" ") : "";
+        step(`Layout v${nextVersion} applied. ${msg}`.trim(), "gpw-ok");
+      } else {
+        step(
+          `Role staged — not applied yet: ${res.message} Add the remaining nodes, then press Apply.`,
+          "gpw-staged"
+        );
+      }
 
       await refresh();
       renderModal();
@@ -363,8 +439,10 @@
       if (ul) {
         ul.innerHTML = "";
         const li = document.createElement("li");
-        li.className = "gpw-ok";
-        li.textContent = `Peer ${shortId(nodeId)} added to the cluster (layout v${nextVersion}).`;
+        li.className = res.applied ? "gpw-ok" : "gpw-staged";
+        li.textContent = res.applied
+          ? `Peer ${shortId(nodeId)} added to the cluster (layout v${nextVersion}).`
+          : `Peer ${shortId(nodeId)} connected and staged — waiting for more nodes before the layout can be applied.`;
         ul.appendChild(li);
       }
     } catch (e) {
