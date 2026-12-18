@@ -91,6 +91,60 @@ Steps:
 4. Verify: `docker exec florian-garage_garage_1 /garage status` lists three
    healthy nodes; `garage layout show` shows `replication_factor: 3`.
 
+### Adding a plain Docker host (no Umbrel)
+
+Any Docker host can join the cluster. It needs the same `GARAGE_RPC_SECRET`,
+`replication_factor = 3`, and a route to the other nodes (NetBird client
+installed, or the same LAN).
+
+```bash
+# 1. Values from the Umbrel (identical on every node)
+ssh umbrel@umbrel.local "sudo docker inspect florian-garage_garage_1 \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' | grep GARAGE_"
+
+# 2. On the new host: its reachable address (NetBird wt0, else LAN IP)
+NB_IP=$(ip -4 -o addr show wt0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+[ -z "$NB_IP" ] && NB_IP=$(hostname -I | awk '{print $1}')
+echo "rpc_public_addr = $NB_IP:3901"
+
+# 3. Config + persistent dirs
+sudo mkdir -p /srv/garage/meta /srv/garage/data
+sudo tee /srv/garage/garage.toml >/dev/null <<EOF
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 3
+consistency_mode = "consistent"
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "$NB_IP:3901"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+
+[admin]
+api_bind_addr = "[::]:3903"
+EOF
+
+# 4. Run (secrets come from the env, same as the Umbrel app)
+docker run -d --name garage --restart unless-stopped \
+  -p 3900:3900 -p 3901:3901 -p 127.0.0.1:3903:3903 \
+  -e GARAGE_RPC_SECRET='<RPC_SECRET>' \
+  -e GARAGE_ADMIN_TOKEN='<ADMIN_TOKEN>' \
+  -v /srv/garage/garage.toml:/etc/garage.toml:ro \
+  -v /srv/garage/meta:/var/lib/garage/meta \
+  -v /srv/garage/data:/var/lib/garage/data \
+  dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020 \
+  /garage server
+
+# 5. Node ID for the "Add peer" wizard (the part before @)
+docker exec garage /garage node id -q | cut -d@ -f1
+```
+
+Then on the Umbrel: **＋ Add peer** → that node ID + `$NB_IP:3901` + zone
+(`dc2` / `dc3`) → Apply.
+
 Notes
 - Peers must be in the same tailnet (Tailscale ACLs permitting 3901) and use
   Garage >= v2.0 (TCP RPC; pre-2.0 used QUIC/UDP 3901 and cannot inter-operate).
