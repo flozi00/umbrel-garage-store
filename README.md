@@ -156,6 +156,23 @@ Windows notes (PowerShell + Docker Desktop):
 - Docker Desktop started from an SSH session dies with it — launch it detached
   (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`).
 
+Multiple disks on one node (Garage >= v0.9): list them in `data_dir` with a
+capacity each — Garage spreads blocks proportionally to those capacities:
+
+```toml
+data_dir = [
+    { path = "/var/lib/garage/data",   capacity = "400G" },
+    { path = "/var/lib/garage/data-a", capacity = "1200G" },
+    { path = "/var/lib/garage/data-y", capacity = "350G" },
+]
+```
+
+Mount each disk at its own container path (`-v A:\garage\data:/var/lib/garage/data-a`).
+The node's layout capacity (`garage layout assign -c`) should equal the sum.
+Note: on Docker Desktop all Windows drives share one filesystem id inside the
+VM, so `garage status` shows `DataAvail` for only one of them — cosmetic; the
+per-dir `capacity` values drive the block distribution.
+
 Notes
 - Peers must be in the same tailnet (Tailscale ACLs permitting 3901) and use
   Garage >= v2.0 (TCP RPC; pre-2.0 used QUIC/UDP 3901 and cannot inter-operate).
