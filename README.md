@@ -145,6 +145,17 @@ docker exec garage /garage node id -q | cut -d@ -f1
 Then on the Umbrel: **＋ Add peer** → that node ID + `$NB_IP:3901` + zone
 (`dc2` / `dc3`) → Apply.
 
+Windows notes (PowerShell + Docker Desktop):
+
+- Use `"${NB_IP}:3901"`, not `"$NB_IP:3901"` — PowerShell parses `$NB_IP:3901` as a
+  drive-qualified variable name and interpolates an empty string.
+- Docker Desktop's `credsStore: desktop` fails inside an SSH session
+  (`A specified logon session does not exist`). Pull with a config that has no
+  `credsStore` and point `DOCKER_HOST` at the pipe:
+  `$env:DOCKER_CONFIG="C:\Users\<u>\.docker-nocreds"; $env:DOCKER_HOST="npipe:////./pipe/dockerDesktopLinuxEngine"`.
+- Docker Desktop started from an SSH session dies with it — launch it detached
+  (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`).
+
 Notes
 - Peers must be in the same tailnet (Tailscale ACLs permitting 3901) and use
   Garage >= v2.0 (TCP RPC; pre-2.0 used QUIC/UDP 3901 and cannot inter-operate).
