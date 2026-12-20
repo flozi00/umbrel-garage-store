@@ -1,5 +1,13 @@
 # Secrets come from env (GARAGE_RPC_SECRET / GARAGE_ADMIN_TOKEN) in docker-compose.yml
 metadata_dir = "/var/lib/garage/meta"
+# Single disk by default. To spread data over several disks (e.g. the Umbrel's
+# internal SSD + an external USB HDD mounted at /external-storage via the app's
+# external-storage setting), use an array with per-disk capacities:
+#   data_dir = [
+#       { path = "/var/lib/garage/data", capacity = "800G" },
+#       { path = "/external-storage/garage", capacity = "1800G" },
+#   ]
+# The node's layout capacity is the sum of the capacities.
 data_dir = "/var/lib/garage/data"
 db_engine = "sqlite"
 # Single-node default: every partition is stored once, so one node is enough

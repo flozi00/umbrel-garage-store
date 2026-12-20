@@ -20,10 +20,12 @@ if docker inspect "${TS_CONTAINER}" >/dev/null 2>&1; then
   RPC_IP="$(docker exec "${TS_CONTAINER}" tailscale ip -4 2>/dev/null | tail -n1 || true)"
 fi
 
-# b) NetBird (kernel-mode client app: wt0 address from `netbird status --json`)
+# b) NetBird (kernel-mode client app: wt0 address from `netbird status --json`).
+#    Parse the JSON: the top-level "netbirdIp" is this node's address — a plain
+#    grep would match the first peer's netbirdIp inside "peers.details" instead.
 if [[ -z "${RPC_IP}" ]] && docker inspect "${NB_CONTAINER}" >/dev/null 2>&1; then
   RPC_IP="$(docker exec "${NB_CONTAINER}" netbird status --json 2>/dev/null \
-    | grep -o '"netbirdIp":"[^"]*"' | head -n1 | cut -d'"' -f4 | cut -d/ -f1 || true)"
+    | python3 -c 'import json,sys; print(json.load(sys.stdin).get("netbirdIp","").split("/")[0])' 2>/dev/null || true)"
 fi
 
 # c) LAN address (source IP of the default route), else loopback
