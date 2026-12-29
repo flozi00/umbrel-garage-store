@@ -8,6 +8,7 @@ https://github.com/flozi00/umbrel-garage-store
 - **Garage** — distributed S3-compatible storage; S3 API on port `3900`, web UI with an **Add peer** wizard.
 - **RustFS** — S3-compatible object storage; S3 API on port `3902`, Console via Umbrel tile (port `3903`). See [RustFS setup](florian-rustfs/README.md).
 - **NetBird** — NetBird client in host mode (like the Tailscale app): puts the Umbrel itself on your NetBird network.
+- **EOS (Akkudoktor)** — energy optimization for PV, battery and EV charging; EOSdash on the app tile (port `8504`), REST API on port `8503` for Home Assistant. See [EOS setup](florian-eos/README.md).
 
 ## Garage S3
 

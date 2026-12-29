@@ -1,0 +1,38 @@
+manifestVersion: 1
+id: florian-eos
+category: automation
+name: EOS (Akkudoktor)
+version: "1.0.0"
+tagline: Energy optimization for PV, battery and EV charging
+icon: https://raw.githubusercontent.com/Akkudoktor-EOS/EOS/main/src/akkudoktoreos/server/dash/assets/favicon/android-chrome-512x512.png
+description: >-
+  EOS (Akkudoktor Energy Optimization System) plans when your battery charges,
+  your car charges and your heat pump runs — based on PV forecast, consumption
+  and electricity price. It only plans; your home automation (Home Assistant,
+  Node-RED) does the switching.
+
+
+  This app runs the official EOS Docker image with persistent data. The EOSdash
+  dashboard opens from the Umbrel app tile (port 8504). The REST API is
+  published on port 8503 so a Docker-based Home Assistant can reach it at
+  http://umbrel.local:8503 — point the EOS Home Assistant integration there.
+
+
+  First start: open EOSdash, go through the setup wizard (location, PV,
+  battery, prices) and keep ems.mode on OPTIMIZATION.
+developer: Akkudoktor-EOS
+website: https://eos.akkudoktor.net
+repo: https://github.com/Akkudoktor-EOS/EOS
+support: https://github.com/Akkudoktor-EOS/EOS/issues
+submitter: Florian
+submission: https://github.com/flozi00/umbrel-garage-store
+port: 8504
+gallery: []
+dependencies: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+releaseNotes: >-
+  Initial release: Akkudoktor EOS (latest image) with EOSdash dashboard on the
+  app tile, REST API on port 8503 for Home Assistant, persistent data under
+  app-data/florian-eos/data, and ems.mode=OPTIMIZATION.
